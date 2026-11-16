@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2f3a24">
+<title>Funghi in città · realtà aumentata</title>
+<style>
+  :root { --cream: #fbf4e2; --ink: #2f3a24; --soft: #6c7559; --orange: #e0782c; --green: #4f8a2f; --red: #c8352a; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #22301c; touch-action: none; overscroll-behavior: none;
+    font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; color: var(--ink); }
+  #cam { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; background: linear-gradient(#9cc6e0, #cfe3d0 55%, #6f8f4f 56%, #4c6a35); }
+  canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+  button { font: inherit; touch-action: manipulation; cursor: pointer; }
+  .hidden { display: none !important; }
+
+  #hud { position: fixed; left: 0; right: 0; top: 0; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left));
+    display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+  .pill { background: rgba(251, 244, 226, .93); border-radius: 18px; padding: 7px 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); font-weight: 800; font-size: 15px;
+    display: flex; align-items: center; gap: 8px; }
+  #left { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  #gps { font-size: 12px; font-weight: 700; padding: 5px 10px; }
+  #gps.bad { background: #f6d9c8; }
+  #tools { display: flex; gap: 8px; pointer-events: auto; }
+  .round { width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgba(251, 244, 226, .93); box-shadow: 0 2px 10px rgba(0, 0, 0, .25);
+    font-size: 19px; display: flex; align-items: center; justify-content: center; padding: 0; }
+
+  #bottom { position: fixed; left: calc(12px + env(safe-area-inset-left)); right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));
+    display: flex; align-items: flex-end; gap: 12px; pointer-events: none; }
+  #radar { width: 132px; height: 132px; border-radius: 50%; box-shadow: 0 3px 14px rgba(0, 0, 0, .35); flex: none; background: rgba(38, 52, 30, .78); }
+  #near { background: rgba(251, 244, 226, .93); border-radius: 18px; padding: 10px 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); font-weight: 700; font-size: 14px;
+    line-height: 1.3; flex: 1; display: flex; align-items: center; gap: 10px; }
+  #arrow { width: 34px; height: 34px; flex: none; transition: transform .15s linear; }
+  #nearTxt b { font-size: 18px; }
+
+  #toast { position: fixed; left: 50%; top: calc(108px + env(safe-area-inset-top)); transform: translate(-50%, -8px); opacity: 0; transition: opacity .3s, transform .3s;
+    background: rgba(251, 244, 226, .97); padding: 10px 16px; border-radius: 16px; font-weight: 700; font-size: 15px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    pointer-events: none; max-width: 84vw; text-align: center; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #card { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 420px);
+    display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+  #card .cardbox { pointer-events: auto; }
+  #portrait { width: min(62vw, 280px); height: min(62vw, 280px); border-radius: 22px 22px 0 0; box-shadow: inset 0 0 0 3px rgba(251, 244, 226, .95); }
+  .cardbox { background: rgba(251, 244, 226, .98); border-radius: 22px; padding: 14px 16px; width: 100%; box-sizing: border-box; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); text-align: center; }
+  .cardbox h3 { margin: 0 0 4px; font-size: 19px; }
+  .cardbox p { margin: 0 0 12px; font-size: 14px; color: var(--soft); line-height: 1.35; }
+  .btns { display: flex; gap: 10px; }
+  .btns button { flex: 1; border: 0; border-radius: 16px; padding: 13px 8px; font-size: 16px; font-weight: 800; }
+  #leave { background: #e9e1cb; color: var(--ink); } #pick { background: var(--green); color: #fff; }
+  #verdict { display: none; }
+  .tag { display: inline-block; padding: 3px 10px; border-radius: 10px; font-size: 13px; font-weight: 800; color: #fff; margin-bottom: 6px; }
+  .tag.edible { background: var(--green); } .tag.toxic { background: var(--orange); } .tag.deadly { background: var(--red); }
+  .latin { font-style: italic; color: var(--soft); font-size: 14px; margin-bottom: 6px; }
+  .pts { font-size: 22px; font-weight: 900; margin: 4px 0 2px; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(28, 38, 22, .62); display: flex; align-items: center; justify-content: center; padding: 18px; box-sizing: border-box; }
+  .panel { background: var(--cream); border-radius: 26px; padding: 22px 20px; max-width: 440px; width: 100%; max-height: calc(100% - 20px); overflow-y: auto;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, .4); box-sizing: border-box; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .panel h1 { margin: 0; font-size: 31px; letter-spacing: -.5px; line-height: 1.1; }
+  .panel h2 { margin: 0 0 10px; font-size: 24px; }
+  .panel p { line-height: 1.45; font-size: 15px; margin: 8px 0; }
+  .sub { color: var(--soft); font-weight: 700; margin-top: 4px !important; }
+  .big { width: 100%; border: 0; border-radius: 18px; padding: 15px; font-size: 18px; font-weight: 800; background: var(--orange); color: #fff; margin-top: 12px; }
+  .big.alt { background: #e9e1cb; color: var(--ink); font-size: 16px; padding: 13px; margin-top: 8px; }
+  .big:disabled { opacity: .55; }
+  .small { font-size: 12.5px !important; color: var(--soft); }
+  .rules { padding-left: 18px; margin: 10px 0; font-size: 15px; line-height: 1.45; }
+  .warn { background: #f6e3c4; border-radius: 14px; padding: 10px 12px; font-size: 13.5px !important; }
+  .species { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(47, 58, 36, .12); }
+  .species img { width: 92px; height: 92px; border-radius: 16px; background: #efe4c8; flex: none; }
+  .species b { font-size: 16px; } .species .latin { margin: 0 0 4px; font-size: 13px; }
+  .species ul { margin: 4px 0 0; padding-left: 16px; font-size: 13.5px; line-height: 1.35; }
+  .closex { float: right; border: 0; background: #e9e1cb; border-radius: 50%; width: 36px; height: 36px; font-size: 18px; font-weight: 800; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 15px; }
+  .row img { width: 44px; height: 44px; border-radius: 10px; background: #efe4c8; }
+  .row span { flex: 1; } .row b { font-variant-numeric: tabular-nums; }
+  .total { font-size: 30px; font-weight: 900; text-align: center; margin: 10px 0 0; }
+  #err { color: var(--red); font-size: 13.5px; margin-top: 8px; }
+  #pause { position: fixed; inset: 0; background: rgba(28, 38, 22, .75); color: #fff; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 30px; box-sizing: border-box; font-size: 20px; font-weight: 800; line-height: 1.4; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="left">
+    <div class="pill">🧺 <span id="count">0</span> <span id="score">★ 0</span></div>
+    <div class="pill" id="gps">📍 GPS…</div>
+  </div>
+  <div id="tools">
+    <button class="round" id="guideBtn" aria-label="Guida">📖</button>
+    <button class="round" id="soundBtn" aria-label="Suono">🔊</button>
+    <button class="round" id="endBtn" aria-label="Fine passeggiata">🏁</button>
+  </div>
+</div>
+<div id="bottom" class="hidden">
+  <canvas id="radar" width="264" height="264"></canvas>
+  <div id="near"><svg id="arrow" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#4f8a2f"/><path d="M17 6 L25 22 L17 18 L9 22 Z" fill="#fff"/></svg><div id="nearTxt">Cerco i funghi…</div></div>
+</div>
+<div id="toast"></div>
+<div id="pause" class="hidden">Stai andando veloce:<br>il gioco è in pausa.<br><span style="font-size:15px;font-weight:600">Si riprende quando torni a camminare.</span></div>
+
+<div id="card" class="hidden">
+  <div id="portrait"></div>
+  <div class="cardbox" id="ask">
+    <h3>Che fungo è?</h3>
+    <p>Guardalo bene: cappello, sotto il cappello, gambo e base. Lo metti nel cestino?</p>
+    <div class="btns"><button id="leave">Lascialo</button><button id="pick">Raccoglilo</button></div>
+  </div>
+  <div class="cardbox" id="verdict"></div>
+</div>
+
+<div class="overlay" id="intro"><div class="panel">
+  <h1>🍄 Funghi in città</h1>
+  <p class="sub">Caccia ai funghi in realtà aumentata</p>
+  <ul class="rules">
+    <li>Esci e cammina: i funghi spuntano in punti veri della città, soprattutto nei parchi e nelle aiuole. Ogni giorno ne crescono di nuovi.</li>
+    <li>Il radar in basso ti dice dove sono. Quando sei vicino, inquadra il terreno con la fotocamera: il fungo è lì.</li>
+    <li><b>Toccalo</b> per esaminarlo, poi decidi se raccoglierlo o lasciarlo. Attento ai velenosi!</li>
+  </ul>
+  <p class="warn">Guarda dove cammini, attraversa sulle strisce e non giocare mentre guidi o vai in bici.</p>
+  <button class="big" id="start" disabled>Caricamento…</button>
+  <button class="big alt" id="home" disabled>Prova a casa, senza camminare</button>
+  <div id="err"></div>
+  <p class="small" style="margin-top:12px">Serve il permesso per fotocamera, posizione e sensori di movimento. Funziona meglio in Safari o Chrome, non dentro altre app. Per trovare i parchi intorno a te il gioco chiede a OpenStreetMap le aree verdi vicine; la posizione non viene salvata da nessuna parte.</p>
+</div></div>
+
+<div class="overlay hidden" id="guide"><div class="panel">
+  <button class="closex" id="guideClose" aria-label="Chiudi">✕</button>
+  <h2>Guida ai funghi</h2>
+  <div id="guideList"></div>
+  <p class="small" style="margin-top:12px">Nella realtà non basta mai un gioco o una foto: prima di mangiare funghi raccolti, falli controllare dall'ispettorato micologico della tua ASL, che lo fa gratis.</p>
+</div></div>
+
+<div class="overlay hidden" id="end"><div class="panel">
+  <h2>Fine della passeggiata</h2>
+  <div id="endList"></div>
+  <div class="total" id="endTotal"></div>
+  <p class="small" id="endRecord" style="text-align:center"></p>
+  <button class="big" id="again">Nuova passeggiata</button>
+  <button class="big alt" id="resume">Continua a cercare</button>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $ = (id) => document.getElementById(id);
+const GS = 0.022;                        // mushroom cm -> m (about twice real size, easier to spot)
+const EYE = 1.45;                        // phone height above the ground
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const wrap360 = (a) => ((a % 360) + 360) % 360;
+const angDiff = (a, b) => { let d = wrap360(a) - wrap360(b); if (d > 180) d -= 360; if (d < -180) d += 360; return d; };
+const hash3 = (a, b, c) => { let h = 2166136261 ^ a; h = Math.imul(h ^ b, 16777619); h = Math.imul(h ^ c, 16777619); h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); return (h ^ (h >>> 15)) >>> 0; };
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+// ------------------------------------------------------------------ renderer over the camera feed
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 400);
+camera.position.set(0, EYE, 0);
+function fit() { camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 62 : 46; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', fit); fit();
+scene.add(new THREE.HemisphereLight(0xeef6ff, 0x6b6a4a, 2.0));
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.2); sun.position.set(3, 6, 2); scene.add(sun);
+
+// ------------------------------------------------------------------ mushrooms, built for the game
+function makeAtlas() {
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d'); const r = rng(31);
+  const R = (u0, v0, u1, v1) => [u0 * S, (1 - v1) * S, (u1 - u0) * S, (v1 - v0) * S];
+  let [x, y, w, h] = R(0, 0, 0.5, 0.5);                // noise with radial streaks (vertical in the canvas)
+  g.fillStyle = '#ececec'; g.fillRect(x, y, w, h);
+  for (let i = 0; i < 1400; i++) { const px = x + r() * w, py = y + r() * h, l = 6 + r() * 34, b = 205 + r() * 50 | 0;
+    g.strokeStyle = `rgba(${b},${b},${b},0.45)`; g.lineWidth = 1 + r() * 2.5; g.beginPath(); g.moveTo(px, py); g.lineTo(px + (r() - 0.5) * 4, py + l); g.stroke(); }
+  [x, y, w, h] = R(0.5, 0, 1, 0.5);                    // gills / striations
+  g.fillStyle = '#ffffff'; g.fillRect(x, y, w, h);
+  for (let i = 0; i < 72; i++) { const gx = x + (i + 0.5) * w / 72; g.strokeStyle = 'rgba(110,100,85,0.5)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + (r() - 0.5) * 2, y + h); g.stroke(); }
+  [x, y, w, h] = R(0, 0.5, 0.5, 1);                    // pores
+  g.fillStyle = '#f4f4f4'; g.fillRect(x, y, w, h);
+  for (let i = 0; i < 46; i++) for (let j = 0; j < 46; j++) { g.fillStyle = 'rgba(120,110,90,0.45)'; g.beginPath(); g.arc(x + (i + 0.5 + (r() - 0.5) * 0.5) * w / 46, y + (j + 0.5 + (r() - 0.5) * 0.5) * h / 46, 1.4, 0, 7); g.fill(); }
+  [x, y, w, h] = R(0.5, 0.5, 1, 1);                    // reticulum (net)
+  g.fillStyle = '#b4b4b4'; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 2.6;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 22; j++) { g.beginPath(); g.ellipse(x + (i + 0.5 + (r() - 0.5) * 0.3) * w / 16, y + (j + 0.5 + (r() - 0.5) * 0.3) * h / 22, w / 16 * 0.42, h / 22 * 0.55, 0, 0, 7); g.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const REG = { noise: [0.02, 0.02, 0.48, 0.48], gills: [0.52, 0.02, 0.98, 0.48], pores: [0.02, 0.52, 0.48, 0.98], net: [0.52, 0.52, 0.98, 0.98] };
+const col = (h) => new THREE.Color(h);
+function grad(stops) { const cs = stops.map(([t, h]) => [t, col(h)]);
+  return (t) => { for (let k = 1; k < cs.length; k++) if (t <= cs[k][0]) { const f = (t - cs[k - 1][0]) / (cs[k][0] - cs[k - 1][0] || 1); return cs[k - 1][1].clone().lerp(cs[k][1], f); } return cs[cs.length - 1][1].clone(); }; }
+function jit(fn, a = 0.07) { return (t, th) => fn(t, th).multiplyScalar(1 + (Math.sin(th * 7 + t * 13) * 0.5 + Math.sin(th * 13 - t * 29) * 0.5) * a); }
+function lathe(profile, reg, colorFn, wob = () => 1, seg = 44) {
+  const N = profile.length, pos = [], uv = [], cl = [], idx = []; const [u0, v0, u1, v1] = REG[reg];
+  for (let i = 0; i < N; i++) { const t = i / (N - 1); const [rr, y] = profile[i];
+    for (let j = 0; j <= seg; j++) { const th = j / seg * Math.PI * 2; const R = rr * wob(th, rr, y);
+      pos.push(R * Math.cos(th), y, R * Math.sin(th)); uv.push(u0 + (u1 - u0) * j / seg, v0 + (v1 - v0) * t);
+      const c = colorFn(t, th); cl.push(c.r, c.g, c.b); } }
+  for (let i = 0; i < N - 1; i++) for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j, b = a + seg + 1, c = b + 1, d = a + 1; idx.push(a, d, b, d, c, b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setIndex(idx); g.computeVertexNormals(); return g.toNonIndexed();
+}
+function capTop(R, yR, yT, n = 14, shape = 1) { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI / 2; pts.push([R * Math.sin(a), yR + (yT - yR) * Math.pow(Math.cos(a), shape)]); } return pts; }
+function profAt(pr, t) { const f = t * (pr.length - 1), i = Math.min(pr.length - 2, Math.floor(f)), u = f - i; return [lerp(pr[i][0], pr[i + 1][0], u), lerp(pr[i][1], pr[i + 1][1], u)]; }
+function bumps(profile, wob, n, t0, t1, size, flat, hex, seed) {
+  const r = rng(seed), out = [], up = new THREE.Vector3(0, 1, 0), nn = new THREE.Vector3(), q = new THREE.Quaternion(); const cc = col(hex);
+  for (let k = 0; k < n; k++) {
+    const t = t0 + (t1 - t0) * Math.sqrt(r()), th = r() * Math.PI * 2;
+    const [rr, y] = profAt(profile, t), [ra, ya] = profAt(profile, Math.max(0, t - 0.02)), [rb, yb] = profAt(profile, Math.min(1, t + 0.02));
+    const dr = rb - ra, dy = yb - ya, L = Math.hypot(dr, dy) || 1; nn.set(-dy / L * Math.cos(th), dr / L, -dy / L * Math.sin(th)).normalize();
+    const W = wob(th, rr, y); const g = new THREE.IcosahedronGeometry(1, 0); const s = size * (0.6 + r() * 0.7);
+    g.scale(s, s * flat, s); g.rotateY(r() * 3); q.setFromUnitVectors(up, nn); g.applyQuaternion(q);
+    g.translate(rr * W * Math.cos(th) + nn.x * s * flat * 0.35, y + nn.y * s * flat * 0.35, rr * W * Math.sin(th) + nn.z * s * flat * 0.35);
+    const cnt = g.attributes.position.count; const uv = new Float32Array(cnt * 2).fill(0.25); const cl = new Float32Array(cnt * 3);
+    const shade = 0.9 + r() * 0.15; for (let i = 0; i < cnt; i++) { cl[i * 3] = cc.r * shade; cl[i * 3 + 1] = cc.g * shade; cl[i * 3 + 2] = cc.b * shade; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); out.push(g);
+  }
+  return out;
+}
+const capWob = (R, a1, a2, p1, p2) => (th, r) => 1 + (a1 * Math.sin(th * 3 + p1) + a2 * Math.sin(th * 5 + p2)) * Math.min(1, r / R);
+const stemWob = (th) => 1 + 0.03 * Math.sin(th * 2 + 1) + 0.02 * Math.sin(th * 5);
+const bands = (a, b, freq, warp, thr) => { const A = col(a), B = col(b); return (t, th) => (Math.sin(t * freq + Math.sin(th * 4) * warp) > thr ? A.clone() : B.clone()); };
+
+const SPECIES = [
+  { id: 'porcino', name: 'Porcino', latin: 'Boletus edulis', kind: 'edible', pts: 10, n: 9, hab: ['conifer', 'broad', 'chestnut'],
+    traits: ['Cappello bruno, carnoso, con l\'orlo più chiaro', 'Sotto: una spugna (tubuli) bianco-crema, non lamelle', 'Gambo panciuto, chiaro, con un fine reticolo bianco in alto'],
+    where: 'Sotto abeti, faggi e castagni.', fact: 'Il re dei funghi. Sotto il cappello ha una spugna di tubuli, non lamelle.',
+    build() { const Rc = 6.5, yR = 7.6, rs = 2.3; const w = capWob(Rc, 0.04, 0.025, 0.7, 2.1);
+      const top = [...capTop(Rc, yR, 12.2, 14, 0.7), [Rc * 0.99, yR - 0.35], [Rc * 0.95, yR - 0.62]];
+      const under = [[Rc * 0.95, yR - 0.62], [Rc * 0.8, yR - 0.98], [Rc * 0.6, yR - 1.08], [3.6, yR - 0.98], [rs, yR - 0.62]];
+      return [lathe(top, 'noise', jit(grad([[0, '#6a4022'], [0.5, '#83542b'], [0.8, '#a2703e'], [0.93, '#d9c7a4'], [1, '#e9dcc2']])), w),
+        lathe(under, 'pores', grad([[0, '#eee0ac'], [1, '#f4ebd2']]), w),
+        lathe([[rs, yR - 0.62], [2.5, 6.2], [2.95, 4.9]], 'net', grad([[0, '#f1e9d4'], [1, '#e7dabb']]), stemWob),
+        lathe([[2.95, 4.9], [3.25, 3.4], [3.3, 2.0], [2.9, 0.8], [2.0, 0.15], [0, 0]], 'noise', grad([[0, '#e4d5b2'], [1, '#c9b48a']]), stemWob)]; } },
+  { id: 'ovolo', name: 'Ovolo buono', latin: 'Amanita caesarea', kind: 'edible', pts: 15, n: 5, hab: ['chestnut', 'broad'],
+    traits: ['Cappello arancio-rosso liscio, con l\'orlo striato', 'Lamelle gialle', 'Gambo giallo con anello giallo', 'Alla base una volva bianca a sacco'],
+    where: 'Sotto querce e castagni, nei boschi caldi.', fact: 'Il fungo dei Cesari. Lamelle e gambo gialli lo distinguono dall\'ovolo malefico, che li ha bianchi.',
+    build() { const Rc = 6.2, yR = 10.2, rs = 1.45; const w = capWob(Rc, 0.035, 0.02, 1.4, 0.3);
+      const top = capTop(Rc, yR, 12.6, 16, 0.75); const inner = top.slice(0, 12), outer = [...top.slice(11), [Rc * 0.99, yR - 0.22]];
+      const vol = [[1.7, 1.6], [1.9, 3.4], [2.2, 3.9], [2.65, 3.5], [3.1, 2.2], [3.0, 0.9], [2.2, 0.1], [0, 0]];
+      return [lathe(inner, 'noise', jit(grad([[0, '#cf3b16'], [1, '#e65d1e']])), w),
+        lathe(outer, 'gills', grad([[0, '#ea6a20'], [1, '#f19a34']]), w),
+        lathe([[Rc * 0.99, yR - 0.22], [Rc * 0.75, yR - 0.72], [3.0, yR - 0.82], [rs, yR - 0.55]], 'gills', grad([[0, '#f4c937'], [1, '#efb52a']]), w),
+        lathe([[rs, yR - 0.55], [1.5, 8.0], [1.62, 5.0], [1.78, 2.6], [1.9, 1.5]], 'noise', grad([[0, '#f2d148'], [1, '#f5de6e']]), stemWob),
+        lathe([[1.5, 8.95], [2.4, 8.35], [2.8, 7.5], [2.62, 7.42], [2.2, 8.0], [1.52, 8.5]], 'gills', grad([[0, '#f3d040'], [1, '#eebc2c']]), stemWob),
+        lathe(vol, 'noise', grad([[0, '#ece6d8'], [0.3, '#faf7f0'], [1, '#e6dfcf']]), (th, r, y) => 1 + (0.07 * Math.sin(th * 4 + 0.5) + 0.04 * Math.sin(th * 9)) * smooth(2.5, 3.9, y))]; } },
+  { id: 'finferlo', name: 'Finferlo', latin: 'Cantharellus cibarius', kind: 'edible', pts: 4, n: 14, group: true, hab: ['conifer', 'broad'],
+    traits: ['Tutto giallo uovo, a forma di imbuto', 'Orlo ondulato', 'Sotto: pieghe che scendono sul gambo, non vere lamelle'],
+    where: 'A gruppetti nel muschio, sotto abeti e faggi.', fact: 'Detto anche gallinaccio. Cresce a gruppi: dove ne trovi uno, guarda bene intorno.',
+    build() { const w = (th, r) => 1 + (0.09 * Math.sin(th * 5 + 0.4) + 0.05 * Math.sin(th * 9 + 1.3)) * (r / 4.6) ** 2;
+      const top = [[0, 4.65], [1.2, 4.85], [2.4, 5.3], [3.4, 5.8], [4.25, 6.1], [4.65, 5.95]];
+      return [lathe(top, 'noise', jit(grad([[0, '#e39320'], [1, '#f4b63c']]), 0.05), w),
+        lathe([[4.65, 5.95], [4.35, 5.5], [3.4, 4.6], [2.4, 3.6], [1.5, 2.7], [1.15, 2.3]], 'gills', grad([[0, '#f7c85a'], [1, '#f3c055']]), w),
+        lathe([[1.15, 2.3], [1.0, 1.2], [0.9, 0.4], [0.6, 0.05], [0, 0]], 'noise', grad([[0, '#f2c25a'], [1, '#e3ac4c']]), stemWob)]; } },
+  { id: 'mazza', name: 'Mazza di tamburo', latin: 'Macrolepiota procera', kind: 'edible', pts: 6, n: 6, hab: ['meadow'],
+    traits: ['Grande, alta, a ombrellone', 'Cappello chiaro coperto di squame brune, umbone scuro al centro', 'Lamelle bianche', 'Gambo slanciato tigrato, anello doppio che scorre'],
+    where: 'Nelle radure e ai margini del bosco.', fact: 'Si mangia solo il cappello: il gambo è fibroso. Il suo anello si sposta su e giù.',
+    build() { const Rc = 11; const w = capWob(Rc, 0.03, 0.02, 0.2, 1.7);
+      const top = [[0, 29.6], [1.0, 29.5], [1.8, 29.0], [2.6, 28.1], [4, 27.4], [6, 26.7], [8, 26.0], [9.8, 25.4], [11, 25.0], [10.9, 24.7]];
+      const parts = [lathe(top, 'noise', jit(grad([[0, '#5a3b21'], [0.22, '#6e4a2a'], [0.32, '#b49470'], [0.5, '#e2d6c0'], [1, '#ece3d1']]), 0.05), w, 52),
+        lathe([[10.9, 24.7], [9, 24.35], [6, 24.1], [3, 24.05], [1.4, 24.25]], 'gills', grad([[0, '#f6f2ea'], [1, '#ece6d8']]), w, 52),
+        lathe([[0.95, 24.3], [1.0, 20], [1.05, 14], [1.15, 8], [1.3, 4.5], [2.1, 2.6], [2.5, 1.4], [2.1, 0.4], [0, 0]], 'noise',
+          (t, th) => (t < 0.08 ? col('#efe7d8') : Math.sin(t * 95 + Math.sin(th * 4) * 1.6) > 0.25 ? col('#987654') : col('#ebe2d0')), stemWob),
+        lathe([[1.02, 21.9], [1.9, 21.65], [2.35, 21.0], [2.05, 20.45], [1.03, 20.55]], 'noise', grad([[0, '#f0e9da'], [0.6, '#e2d7c2'], [1, '#9a7b5a']]), stemWob)];
+      return parts.concat(bumps(top, w, 80, 0.33, 0.92, 0.75, 0.3, '#8b6947', 5)); } },
+  { id: 'muscaria', name: 'Ovolo malefico', latin: 'Amanita muscaria', kind: 'toxic', pts: -10, n: 7, hab: ['conifer'],
+    traits: ['Cappello rosso vivo con verruche bianche (la pioggia può lavarle via)', 'Lamelle bianche', 'Gambo bianco con anello bianco', 'Base a bulbo con anelli di verruche, senza sacco'],
+    where: 'Sotto abeti e betulle.', fact: 'Bellissimo e velenoso. Senza verruche può sembrare un ovolo buono, ma lamelle e gambo sono bianchi.',
+    build() { const Rc = 7.2, yR = 13.0, rs = 1.5; const w = capWob(Rc, 0.03, 0.02, 2.2, 0.9);
+      const top = [...capTop(Rc, yR, 16.4, 16, 0.8), [Rc * 0.99, yR - 0.3]];
+      const parts = [lathe(top, 'noise', jit(grad([[0, '#c41a13'], [0.6, '#d42716'], [1, '#e3541f']]), 0.04), w),
+        lathe([[Rc * 0.99, yR - 0.3], [Rc * 0.75, yR - 0.82], [3.2, yR - 0.92], [rs, yR - 0.6]], 'gills', grad([[0, '#f8f4ea'], [1, '#efe9dc']]), w),
+        lathe([[rs, yR - 0.6], [1.6, 10.5], [1.75, 7], [1.95, 4.2], [2.4, 3.0]], 'noise', grad([[0, '#f5f1e6'], [1, '#ece5d4']]), stemWob),
+        lathe([[2.4, 3.0], [3.0, 2.2], [3.15, 1.2], [2.6, 0.3], [0, 0]], 'noise', bands('#ddd3bd', '#f5f0e4', 34, 0.6, 0.45), stemWob),
+        lathe([[1.6, 11.6], [2.6, 10.9], [2.9, 10.1], [2.75, 10.05], [2.3, 10.6], [1.62, 11.2]], 'gills', grad([[0, '#f8f4ea'], [1, '#e8e1d0']]), stemWob)];
+      return parts.concat(bumps(top, w, 48, 0.06, 0.86, 0.62, 0.42, '#f6f0e2', 11)); } },
+  { id: 'falloide', name: 'Tignosa verdognola', latin: 'Amanita phalloides', kind: 'deadly', pts: 0, n: 5, hab: ['broad', 'chestnut'],
+    traits: ['Cappello verde oliva o giallastro, liscio, con fibrille', 'Lamelle bianche', 'Gambo bianco con disegni a zig-zag e anello bianco', 'Volva bianca a sacco alla base'],
+    where: 'Sotto latifoglie: querce, castagni, faggi.', fact: 'Mortale anche in piccole quantità. Un solo pezzetto può contaminare gli altri funghi: per questo si butta tutto il cestino.',
+    build() { const Rc = 5.6, yR = 10.0, rs = 1.25; const w = capWob(Rc, 0.03, 0.02, 0.3, 2.6);
+      const top = [...capTop(Rc, yR, 12.6, 15, 0.85), [Rc * 0.98, yR - 0.25]];
+      return [lathe(top, 'noise', jit(grad([[0, '#59652f'], [0.45, '#7a8643'], [0.85, '#a9ae6c'], [1, '#c3c48a']]), 0.05), w),
+        lathe([[Rc * 0.98, yR - 0.25], [Rc * 0.75, yR - 0.72], [2.8, yR - 0.82], [rs, yR - 0.55]], 'gills', grad([[0, '#f6f4ec'], [1, '#ece9de']]), w),
+        lathe([[rs, yR - 0.55], [1.3, 8], [1.42, 5], [1.55, 3.2]], 'noise', bands('#d7dbc2', '#f2f3ea', 40, 1.3, 0.55), stemWob),
+        lathe([[1.3, 8.8], [2.1, 8.2], [2.38, 7.4], [2.22, 7.35], [1.85, 7.9], [1.32, 8.4]], 'gills', grad([[0, '#f6f4ec'], [1, '#e6e3d4']]), stemWob),
+        lathe([[1.5, 1.5], [1.66, 3.6], [2.0, 4.65], [2.75, 4.0], [3.25, 2.6], [3.05, 1.0], [2.2, 0.1], [0, 0]], 'noise', grad([[0, '#e9e6da'], [0.35, '#fbfaf4'], [1, '#e4e0d2']]),
+          (th, r, y) => 1 + (0.13 * Math.sin(th * 3 + 1) + 0.06 * Math.sin(th * 7)) * smooth(2.6, 4.7, y))]; } },
+  { id: 'satanas', name: 'Porcino malefico', latin: 'Rubroboletus satanas', kind: 'toxic', pts: -10, n: 4, hab: ['broad', 'chestnut'],
+    traits: ['Cappello grande biancastro-grigio, come gesso', 'Sotto: pori rossi', 'Gambo molto panciuto, giallo in alto e rosso in basso, con reticolo rosso'],
+    where: 'Sotto querce, in boschi caldi.', fact: 'Somiglia a un porcino, ma i pori rossi e il gambo rosso lo tradiscono. Causa forti disturbi intestinali.',
+    build() { const Rc = 8.6, yR = 7.6, rs = 2.8; const w = capWob(Rc, 0.035, 0.03, 1.1, 0.2);
+      const top = [...capTop(Rc, yR, 11.6, 15, 0.65), [Rc * 0.99, yR - 0.3], [Rc * 0.96, yR - 0.55]];
+      return [lathe(top, 'noise', jit(grad([[0, '#d9d4c4'], [0.7, '#d2ccb8'], [1, '#c8c19c']]), 0.05), w),
+        lathe([[Rc * 0.96, yR - 0.55], [Rc * 0.8, yR - 1.0], [Rc * 0.55, yR - 1.12], [4, yR - 1.0], [rs, yR - 0.6]], 'pores', grad([[0, '#df7a2a'], [0.35, '#cc3a22'], [1, '#b52a1e']]), w),
+        lathe([[rs, yR - 0.6], [3.4, 6.0], [4.1, 4.6]], 'net', grad([[0, '#ecc34a'], [1, '#da6a32']]), stemWob),
+        lathe([[4.1, 4.6], [4.5, 3.2], [4.2, 1.6], [3.2, 0.5], [0, 0]], 'net', grad([[0, '#d24a2c'], [1, '#a53026']]), stemWob)]; } },
+];
+let mushMat, atlas;
+function buildSpecies() {
+  atlas = makeAtlas();
+  mushMat = new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true });
+  for (const s of SPECIES) {
+    const g = mergeGeometries(s.build()); g.scale(GS, GS, GS); g.computeBoundingBox(); g.computeBoundingSphere(); s.geo = g;
+    s.height = g.boundingBox.max.y; s.width = g.boundingBox.max.x - g.boundingBox.min.x;
+  }
+}
+
+// ------------------------------------------------------------------ portrait (close-up turntable) and guide thumbnails
+const pScene = new THREE.Scene(); pScene.background = new THREE.Color(0xe9dcc0);
+pScene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a50, 1.6));
+const pSun = new THREE.DirectionalLight(0xfff0d8, 1.9); pSun.position.set(2, 4, 3); pScene.add(pSun);
+const pCam = new THREE.PerspectiveCamera(32, 1, 0.01, 20);
+const pMesh = new THREE.Mesh(new THREE.BufferGeometry(), null); pScene.add(pMesh);
+const pMoss = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.04, 40), new THREE.MeshLambertMaterial({ color: 0x7a9a46 })); pMoss.position.y = -0.02; pScene.add(pMoss);
+function framePortrait(sp, t) {
+  pMesh.geometry = sp.geo; pMesh.material = mushMat;
+  const h = sp.height, w = sp.width; const size = Math.max(h, w * 0.9);
+  const el = 0.32 + 0.42 * Math.sin(t * 0.9);                // swings low enough to show what's under the cap
+  const d = size * 2.15; const yaw = t * 0.55;
+  pCam.position.set(Math.sin(yaw) * Math.cos(el) * d, h * 0.5 + Math.sin(el) * d, Math.cos(yaw) * Math.cos(el) * d);
+  pCam.lookAt(0, h * 0.48, 0); pMoss.scale.setScalar(Math.max(0.3, w * 1.4));
+}
+function renderPortrait(rect, sp, t) {
+  framePortrait(sp, t); pCam.aspect = rect.width / rect.height; pCam.updateProjectionMatrix();
+  const y = innerHeight - rect.bottom;
+  renderer.setScissorTest(true); renderer.setScissor(rect.left, y, rect.width, rect.height); renderer.setViewport(rect.left, y, rect.width, rect.height);
+  const sm = renderer.shadowMap.enabled; renderer.shadowMap.enabled = false;
+  renderer.render(pScene, pCam);
+  renderer.shadowMap.enabled = sm; renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+}
+async function makeThumbs() {
+  const S = 160; const c2 = document.createElement('canvas'); c2.width = c2.height = S; const g2 = c2.getContext('2d'); const dpr = renderer.getPixelRatio();
+  for (const sp of SPECIES) {
+    renderPortrait({ left: 0, bottom: innerHeight, width: S, height: S }, sp, 0.9);
+    g2.clearRect(0, 0, S, S); g2.drawImage(renderer.domElement, 0, renderer.domElement.height - S * dpr, S * dpr, S * dpr, 0, 0, S, S);
+    const blob = await new Promise((res) => c2.toBlob(res, 'image/png')); sp.thumb = URL.createObjectURL(blob);
+  }
+}
+
+
+
+// ------------------------------------------------------------------ grass tufts and the little things around each mushroom
+const TUFT = {};
+const shadowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62); gr.addColorStop(0, 'rgba(20,24,10,0.55)'); gr.addColorStop(0.6, 'rgba(20,24,10,0.25)'); gr.addColorStop(1, 'rgba(20,24,10,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); return t; })();
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false });
+const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.3, 'rgba(255,240,170,0.55)'); gr.addColorStop(1, 'rgba(255,240,170,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+async function loadTufts() {
+  const g = await new GLTFLoader().loadAsync('tufts.glb');
+  for (const h of g.scene.children) {
+    h.updateMatrixWorld(true); const parts = [];
+    h.traverse((o) => { if (!o.isMesh) return; const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+      const m = o.material; const leaf = /Leaves/.test(m.name);
+      parts.push(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: m.map, alphaTest: leaf ? 0.45 : 0, side: THREE.DoubleSide, vertexColors: !!geo.attributes.color }))); });
+    TUFT[h.name] = parts;
+  }
+  for (const k in TUFT) for (const p of TUFT[k]) if (p.material.vertexColors) p.material.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(0.55), vec3(1.0), vColor.rgb);'); };
+}
+function tuftGroup(r) {
+  const g = new THREE.Group();
+  const pick = (name, x, z, s) => { const parts = TUFT[name]; if (!parts) return; for (const p of parts) { const m = p.clone(); m.position.set(x, 0, z); m.scale.setScalar(s); m.rotation.y = r() * 6.28; g.add(m); } };
+  const n = 2 + Math.floor(r() * 3);
+  for (let i = 0; i < n; i++) { const a = r() * 6.28, d = 0.12 + r() * 0.25; pick(['Grass_Common_Short', 'Grass_Wispy_Short', 'Clover_1', 'Clover_2'][Math.floor(r() * 4)], Math.cos(a) * d, Math.sin(a) * d, 0.18 + r() * 0.12); }
+  if (r() < 0.4) pick('Pebble_Round_2', (r() - 0.5) * 0.5, (r() - 0.5) * 0.5, 0.5);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.004; sh.scale.setScalar(0.7); g.add(sh);
+  return g;
+}
+
+// ------------------------------------------------------------------ distance labels floating over far mushrooms
+function makeMarker() {
+  const c = document.createElement('canvas'); c.width = 192; c.height = 96; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false })); spr.renderOrder = 10; spr.center.set(0.5, 0);
+  spr.userData = { c, tex, label: '' }; return spr;
+}
+function drawMarker(spr, text) {
+  if (spr.userData.label === text) return; spr.userData.label = text; const { c, tex } = spr.userData; const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.fillStyle = 'rgba(251,244,226,0.95)'; g.beginPath(); g.roundRect(20, 6, 152, 54, 27); g.fill();
+  g.beginPath(); g.moveTo(84, 58); g.lineTo(96, 80); g.lineTo(108, 58); g.fill();
+  g.fillStyle = '#2f3a24'; g.font = '800 34px ui-rounded, -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🍄 ' + text, 96, 34);
+  tex.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ position: GPS -> local metres (x east, z south)
+const R_EARTH = 6378137, D2R = Math.PI / 180;
+let origin = null; const me = { x: 0, z: 0, tx: 0, tz: 0, acc: 999, have: false, lat: 0, lon: 0, speed: 0, lastT: 0, walked: 0, wx: 0, wz: 0 };
+const toXZ = (lat, lon) => ({ x: (lon - origin.lon) * D2R * R_EARTH * Math.cos(origin.lat * D2R), z: -(lat - origin.lat) * D2R * R_EARTH });
+let mode = 'walk';            // 'walk' (GPS) or 'home' (no walking)
+let fast = false;
+function onPosition(p) {
+  const { latitude: lat, longitude: lon, accuracy } = p.coords;
+  if (!origin) origin = { lat, lon };
+  const q = toXZ(lat, lon); const now = performance.now();
+  if (!me.have) { me.x = me.tx = me.wx = q.x; me.z = me.tz = me.wz = q.z; me.have = true; me.lastT = now; }
+  else {
+    const dt = Math.max(0.2, (now - me.lastT) / 1000); const d = Math.hypot(q.x - me.tx, q.z - me.tz);
+    const spd = typeof p.coords.speed === 'number' && p.coords.speed >= 0 ? p.coords.speed : d / dt;
+    me.speed = lerp(me.speed, spd, 0.4);
+    me.tx = q.x; me.tz = q.z; me.lastT = now;                 // raw fix: the frame loop eases towards it
+    const w = Math.hypot(q.x - me.wx, q.z - me.wz); if (accuracy < 30 && w > 4) { me.walked += w; me.wx = q.x; me.wz = q.z; }
+  }
+  me.acc = accuracy; me.lat = lat; me.lon = lon;
+  fast = me.speed > 5.5;   // ~20 km/h
+  const gp = $('gps'); gp.textContent = accuracy > 40 ? `📍 GPS debole (±${Math.round(accuracy)} m)` : `📍 GPS ±${Math.round(accuracy)} m`; gp.classList.toggle('bad', accuracy > 40);
+  maybeFetchGreen();
+}
+function onPosError(e) { $('gps').textContent = '📍 posizione non disponibile'; $('gps').classList.add('bad'); if (!me.have) toast('Senza posizione non posso farti camminare: prova la modalità “a casa”.', 4500); }
+
+// ------------------------------------------------------------------ parks and lawns nearby, from OpenStreetMap
+let green = [], greenAt = null, greenBusy = false, greenReady = false;
+async function maybeFetchGreen() {
+  if (greenBusy || !me.have) return; if (greenAt && Math.hypot(me.tx - greenAt.x, me.tz - greenAt.z) < 280) return;
+  greenBusy = true; greenAt = { x: me.tx, z: me.tz };
+  const q = `[out:json][timeout:20];(way(around:520,${me.lat},${me.lon})[leisure~"^(park|garden|nature_reserve|recreation_ground|playground)$"];` +
+    `way(around:520,${me.lat},${me.lon})[landuse~"^(grass|forest|meadow|recreation_ground|village_green|orchard)$"];` +
+    `way(around:520,${me.lat},${me.lon})[natural~"^(wood|scrub|grassland)$"];relation(around:520,${me.lat},${me.lon})[leisure=park];);out geom;`;
+  try {
+    const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 12000);
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ac.signal,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    clearTimeout(to); const j = await r.json();
+    const add = (geom, tags) => { if (!geom || geom.length < 4) return; const pts = geom.map((g) => { const p = toXZ(g.lat, g.lon); return [p.x, p.z]; });
+      const wood = /forest|wood|nature_reserve|scrub/.test(Object.values(tags || {}).join(' ')); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      green.push({ cls: wood ? 'bosco' : 'prato', pts, box: [x0, z0, x1, z1] }); };
+    for (const el of j.elements || []) {
+      if (el.type === 'way') add(el.geometry, el.tags);
+      else if (el.type === 'relation') for (const m of el.members || []) if (m.role === 'outer') add(m.geometry, el.tags);
+    }
+  } catch (e) { console.warn('green areas unavailable', e); }
+  greenBusy = false; greenReady = true;
+}
+function habitatAt(x, z) {
+  let best = null;
+  for (const g of green) { const [x0, z0, x1, z1] = g.box; if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    let inside = false; const P = g.pts; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside; }
+    if (inside) { if (g.cls === 'bosco') return 'bosco'; best = 'prato'; } }
+  return best;
+}
+
+// ------------------------------------------------------------------ where mushrooms grow: a daily layout on a ~60 m grid
+const CELL_LAT = 0.00055, CELL_LON = 0.0007;
+const today = new Date(); const DAY = today.getFullYear() * 1000 + (Math.floor((today - new Date(today.getFullYear(), 0, 0)) / 86400000));
+let done = store.get('funghiAR_done', {}); if (done.day !== DAY) done = { day: DAY, ids: {} };
+const cellsDone = new Set(); let shrooms = [];
+const WEIGHTS = { bosco: { porcino: 3, ovolo: 1.6, finferlo: 2.6, mazza: 0.4, muscaria: 2, falloide: 1.6, satanas: 1.2 },
+  prato: { porcino: 1.2, ovolo: 0.8, finferlo: 0.8, mazza: 3.2, muscaria: 1.4, falloide: 1.0, satanas: 0.8 },
+  citta: { porcino: 2, ovolo: 1.1, finferlo: 1.6, mazza: 1.4, muscaria: 1.6, falloide: 1.2, satanas: 1.0 } };
+function pickSpecies(hab, r) { const w = WEIGHTS[hab || 'citta']; let tot = 0; for (const k in w) tot += w[k]; let x = r() * tot; for (const s of SPECIES) { x -= w[s.id]; if (x <= 0) return s; } return SPECIES[0]; }
+function spawnAround() {
+  if (mode !== 'walk' || !me.have || !greenReady) return;
+  const ci0 = Math.floor(me.lat / CELL_LAT), cj0 = Math.floor(me.lon / CELL_LON);
+  for (let di = -6; di <= 6; di++) for (let dj = -6; dj <= 6; dj++) {
+    const ci = ci0 + di, cj = cj0 + dj, key = ci + ',' + cj; if (cellsDone.has(key)) continue; cellsDone.add(key);
+    const r = rng(hash3(ci, cj, DAY));
+    const cand = []; for (let k = 0; k < 10; k++) { const lat = (ci + r()) * CELL_LAT, lon = (cj + r()) * CELL_LON; const p = toXZ(lat, lon); cand.push({ lat, lon, ...p, hab: habitatAt(p.x, p.z) }); }
+    const greenC = cand.filter((c) => c.hab); const frac = greenC.length / cand.length;
+    let n = r() < 0.32 + frac * 0.55 ? 1 : 0; if (frac > 0.5 && r() < 0.45) n++;
+    for (let k = 0; k < n; k++) {
+      const c = greenC.length ? greenC[k % greenC.length] : cand[k];
+      const id = `${ci}_${cj}_${k}`; if (done.ids[id]) continue;
+      addShroom(id, pickSpecies(c.hab, r), c.x, c.z, r);
+    }
+  }
+}
+function addShroom(id, sp, x, z, r) {
+  const group = new THREE.Group(); const mesh = new THREE.Mesh(sp.geo, mushMat); mesh.rotation.y = r() * 6.28; mesh.rotation.z = (r() - 0.5) * 0.12;
+  group.add(mesh); group.add(tuftGroup(r));
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  glow.position.y = sp.height * 0.6; glow.scale.setScalar(sp.height * 3.2 + 0.2); group.add(glow);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.35, sp.height * 0.9), 8, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
+  hit.position.y = sp.height * 0.5; group.add(hit);
+  const marker = makeMarker(); scene.add(marker); scene.add(group);
+  const m = { id, sp, x, z, group, mesh, glow, hit, marker, state: 'free', near: 0, dir: null, phase: r() * 6.28 };
+  hit.userData.shroom = m; shrooms.push(m); return m;
+}
+function removeShroom(m) { scene.remove(m.group); scene.remove(m.marker); shrooms = shrooms.filter((o) => o !== m); }
+function spawnHome() {
+  for (const m of shrooms.slice()) removeShroom(m);
+  const r = rng((Math.random() * 1e9) | 0);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + (r() - 0.5) * 0.7, d = 2.2 + r() * 2.6;
+    addShroom('home' + Date.now() + i, pickSpecies(null, r), me.x + Math.sin(a) * d, me.z - Math.cos(a) * d, r); }
+}
+
+// ------------------------------------------------------------------ device orientation -> camera
+const orient = { have: false, alpha: 0, beta: 90, gamma: 0, offset: 0, offsetSet: false, absolute: false, acc: -1 };
+const zee = new THREE.Vector3(0, 0, 1), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), _e = new THREE.Euler(), _q0 = new THREE.Quaternion();
+const targetQ = new THREE.Quaternion();
+function onOrient(e) {
+  if (e.alpha == null) return;
+  if (e.type === 'deviceorientationabsolute') orient.absolute = true; else if (orient.absolute) return;
+  orient.have = true; orient.alpha = e.alpha; orient.beta = e.beta; orient.gamma = e.gamma;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
+    const target = wrap360(360 - e.webkitCompassHeading - e.alpha);
+    if (!orient.offsetSet) { orient.offset = target; orient.offsetSet = true; } else orient.offset = wrap360(orient.offset + angDiff(target, orient.offset) * 0.04);
+    orient.acc = e.webkitCompassAccuracy;
+  } else if (orient.absolute || e.absolute) { orient.offset = 0; orient.offsetSet = true; }
+}
+addEventListener('deviceorientationabsolute', onOrient); addEventListener('deviceorientation', onOrient);
+function screenAngle() { return ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * D2R; }
+function orientationQuat(out) {
+  _e.set(orient.beta * D2R, wrap360(orient.alpha + orient.offset) * D2R, -orient.gamma * D2R, 'YXZ');
+  out.setFromEuler(_e); out.multiply(q1); out.multiply(_q0.setFromAxisAngle(zee, -screenAngle())); return out;
+}
+// desktop / no sensors: drag to look, keys to walk
+const look = { yaw: 0, pitch: -0.15 }; const keys = {};
+addEventListener('keydown', (e) => { keys[e.code] = true; }); addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+// ------------------------------------------------------------------ taps
+const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); const ptr = { id: null, x: 0, y: 0, moved: 0 };
+const glc = $('gl');
+glc.addEventListener('pointerdown', (e) => { ptr.id = e.pointerId; ptr.x = e.clientX; ptr.y = e.clientY; ptr.moved = 0; });
+glc.addEventListener('pointermove', (e) => { if (ptr.id !== e.pointerId) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y; ptr.moved += Math.abs(dx) + Math.abs(dy);
+  if (!orient.have) { look.yaw -= dx * 0.005; look.pitch = Math.max(-1.3, Math.min(1.2, look.pitch - dy * 0.005)); } ptr.x = e.clientX; ptr.y = e.clientY; });
+glc.addEventListener('pointerup', (e) => { if (ptr.id !== e.pointerId) return; ptr.id = null; if (ptr.moved < 14) tap(e.clientX, e.clientY); });
+function tap(x, y) {
+  if (state !== 'play' || cardOpen) return;
+  ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(shrooms.filter((m) => m.group.visible).map((m) => m.hit), false);
+  if (!hits.length) return; const m = hits[0].object.userData.shroom;
+  if (m.near > 0.6) openCard(m);
+  else toast(`È a ${Math.round(m.dist)} m: avvicinati ancora un po'`, 2200);
+}
+
+// ------------------------------------------------------------------ audio
+let AC = null, master = null, muted = false;
+function initAudio() { try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.6; master.connect(AC.destination); } catch (e) { AC = null; } }
+function tone(type, f0, f1, t0, dur, gain) { if (!AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + Math.min(0.02, dur / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g).connect(master); o.start(t0); o.stop(t0 + dur + 0.05); }
+function sfx(kind) { if (!AC) return; const t = AC.currentTime + 0.01;
+  if (kind === 'ping') tone('sine', 1320, 1260, t, 0.18, 0.06);
+  if (kind === 'here') [880, 1175, 1568].forEach((f, i) => tone('sine', f, f, t + i * 0.07, 0.2, 0.09));
+  if (kind === 'pick') tone('sine', 620, 300, t, 0.12, 0.2);
+  if (kind === 'good') [784, 988, 1175].forEach((f, i) => tone('triangle', f, f, t + i * 0.09, 0.22, 0.12));
+  if (kind === 'bad') tone('sawtooth', 190, 95, t, 0.4, 0.08);
+  if (kind === 'dead') [392, 330, 262].forEach((f, i) => tone('square', f, f * 0.97, t + i * 0.16, 0.26, 0.05));
+  if (kind === 'wise') [660, 880].forEach((f, i) => tone('sine', f, f, t + i * 0.08, 0.16, 0.08)); }
+
+// ------------------------------------------------------------------ game state, card, guide
+let state = 'intro', cardOpen = null, cardT0 = 0, verdictTimer = 0, toastTimer = 0;
+const saved = store.get('funghiAR_walk', null);
+let basket = [], bonus = 0, penalty = 0, dumped = 0, wise = 0;
+function score() { return Math.max(0, basket.reduce((a, id) => a + SPECIES.find((s) => s.id === id).pts, 0) + bonus - penalty); }
+function save() { store.set('funghiAR_walk', { basket, bonus, penalty, dumped, wise, walked: me.walked }); store.set('funghiAR_done', done); }
+function updateHud() { $('count').textContent = basket.length; $('score').textContent = '★ ' + score(); }
+function toast(html, ms = 2600) { const t = $('toast'); t.innerHTML = html; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
+function openCard(m) { cardOpen = m; $('card').classList.remove('hidden'); $('ask').style.display = ''; $('verdict').style.display = 'none'; cardT0 = performance.now(); sfx('pick'); }
+function closeCard() { cardOpen = null; $('card').classList.add('hidden'); }
+function decide(pickIt) {
+  const m = cardOpen; if (!m || m.state !== 'free') return; const sp = m.sp; $('ask').style.display = 'none';
+  let tag = '', pts = '', extra = '';
+  if (pickIt) {
+    m.state = 'picked';
+    if (sp.kind === 'edible') { basket.push(sp.id); tag = '<span class="tag edible">Commestibile</span>'; pts = `+${sp.pts}`; sfx('good'); }
+    else if (sp.kind === 'toxic') { penalty += 10; tag = '<span class="tag toxic">Velenoso</span>'; pts = '−10'; extra = 'Buttalo subito.'; sfx('bad'); }
+    else { const lost = basket.reduce((a, id) => a + SPECIES.find((s) => s.id === id).pts, 0); basket = []; dumped++; tag = '<span class="tag deadly">Mortale</span>'; pts = lost ? `Cestino buttato (−${lost})` : 'Cestino buttato'; sfx('dead'); }
+  } else {
+    m.state = 'left';
+    if (sp.kind === 'edible') { tag = '<span class="tag edible">Commestibile</span>'; pts = 'Peccato, era buono'; }
+    else { bonus += 3; wise++; tag = `<span class="tag ${sp.kind}">${sp.kind === 'deadly' ? 'Mortale' : 'Velenoso'}</span>`; pts = '+3 occhio esperto'; sfx('wise'); }
+  }
+  if (mode === 'walk') done.ids[m.id] = 1;
+  save(); updateHud();
+  const v = $('verdict'); v.innerHTML = `${tag}<h3>${sp.name}</h3><div class="latin">${sp.latin}</div><div class="pts">${pts}</div><p style="margin:6px 0 0">${sp.fact}${extra ? ' ' + extra : ''}</p>`; v.style.display = 'block';
+  clearTimeout(verdictTimer); verdictTimer = setTimeout(() => { if (cardOpen === m) closeCard(); }, 4500);
+}
+$('pick').addEventListener('click', () => decide(true)); $('leave').addEventListener('click', () => decide(false));
+$('verdict').addEventListener('click', () => { if (cardOpen && cardOpen.state !== 'free') closeCard(); });
+function buildGuide() {
+  const kindTag = { edible: '<span class="tag edible">Commestibile</span>', toxic: '<span class="tag toxic">Velenoso</span>', deadly: '<span class="tag deadly">Mortale</span>' };
+  $('guideList').innerHTML = SPECIES.map((s) => `<div class="species"><img src="${s.thumb}" alt=""><div>${kindTag[s.kind]}<br><b>${s.name}</b><div class="latin">${s.latin}</div>
+    <ul>${s.traits.map((t) => `<li>${t}</li>`).join('')}</ul></div></div>`).join('');
+}
+$('guideBtn').addEventListener('click', () => $('guide').classList.remove('hidden'));
+$('guideClose').addEventListener('click', () => $('guide').classList.add('hidden'));
+$('soundBtn').addEventListener('click', () => { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.6; $('soundBtn').textContent = muted ? '🔇' : '🔊'; });
+$('endBtn').addEventListener('click', showEnd);
+function showEnd() {
+  if (state !== 'play') return; state = 'end'; closeCard();
+  const counts = new Map(); for (const id of basket) counts.set(id, (counts.get(id) || 0) + 1);
+  let html = mode === 'walk' ? `<p style="text-align:center;margin-top:0">Hai camminato ${me.walked >= 1000 ? (me.walked / 1000).toFixed(2).replace('.', ',') + ' km' : Math.round(me.walked) + ' m'}.</p>` : '';
+  if (!basket.length) html += '<p style="text-align:center">Il cestino è vuoto.</p>';
+  for (const [id, n] of counts) { const s = SPECIES.find((x) => x.id === id); html += `<div class="row"><img src="${s.thumb}" alt=""><span>${n} × ${s.name}</span><b>+${n * s.pts}</b></div>`; }
+  if (wise) html += `<div class="row"><span>Velenosi riconosciuti e lasciati: ${wise}</span><b>+${bonus}</b></div>`;
+  if (penalty) html += `<div class="row"><span>Velenosi nel cestino</span><b>−${penalty}</b></div>`;
+  if (dumped) html += `<div class="row"><span>Cestini buttati per una tignosa verdognola: ${dumped}</span><b></b></div>`;
+  $('endList').innerHTML = html; const sc = score(); $('endTotal').textContent = '★ ' + sc;
+  const rec = store.get('funghiAR_record', 0); $('endRecord').textContent = sc > rec ? 'Nuovo record!' : rec ? `Il tuo record: ${rec}` : '';
+  $('end').classList.remove('hidden');
+}
+$('resume').addEventListener('click', () => { $('end').classList.add('hidden'); state = 'play'; });
+$('again').addEventListener('click', () => { const sc = score(); if (sc > store.get('funghiAR_record', 0)) store.set('funghiAR_record', sc);
+  basket = []; bonus = penalty = dumped = wise = 0; me.walked = 0; save(); updateHud(); $('end').classList.add('hidden'); state = 'play'; if (mode === 'home') spawnHome(); });
+
+// ------------------------------------------------------------------ start: permissions must be asked from the tap
+async function begin(m) {
+  mode = m; $('err').textContent = '';
+  if (!AC) initAudio(); else if (AC.state === 'suspended') AC.resume();
+  try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const v = $('cam'); v.srcObject = stream; await v.play().catch(() => {});
+  } catch (e) { toast('Fotocamera non disponibile: gioco senza inquadratura.', 4000); }
+  if (mode === 'walk') {
+    if (!navigator.geolocation) { $('err').textContent = 'Questo browser non dà la posizione.'; return; }
+    navigator.geolocation.watchPosition(onPosition, onPosError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  } else { origin = { lat: 0, lon: 0 }; me.have = true; me.acc = 0; $('gps').textContent = '🏠 modalità a casa'; spawnHome(); }
+  $('intro').classList.add('hidden'); $('hud').classList.remove('hidden'); $('bottom').classList.remove('hidden');
+  state = 'play'; updateHud();
+  setTimeout(() => { if (!orient.have) toast('Niente sensori di movimento: trascina il dito per guardarti intorno.', 4000);
+    else if (orient.acc > 25) toast('Bussola poco precisa: muovi il telefono disegnando un 8 nell’aria.', 4500); }, 1800);
+  toast(mode === 'walk' ? 'Cammina e guarda il radar: i funghi sono intorno a te 🍄' : 'Guardati intorno: ci sono funghi vicino a te 🍄', 3500);
+}
+$('start').addEventListener('click', () => begin('walk'));
+$('home').addEventListener('click', () => begin('home'));
+
+// ------------------------------------------------------------------ radar
+const rc = $('radar'), rg = rc.getContext('2d');
+function drawRadar(heading) {
+  const RANGE = mode === 'home' ? 9 : 150; const W = rc.width, C = W / 2, S = (C - 8) / RANGE; rg.clearRect(0, 0, W, W);
+  rg.save(); rg.beginPath(); rg.arc(C, C, C - 2, 0, 7); rg.clip();
+  rg.fillStyle = 'rgba(38,52,30,0.0)'; rg.fillRect(0, 0, W, W);
+  const toR = (x, z) => { const dx = x - me.x, dn = -(z - me.z); const b = Math.atan2(dx, dn) - heading; const d = Math.hypot(dx, dn); return [C + Math.sin(b) * d * S, C - Math.cos(b) * d * S]; };
+  for (const g of green) { rg.beginPath(); g.pts.forEach(([x, z], i) => { const [a, b] = toR(x, z); i ? rg.lineTo(a, b) : rg.moveTo(a, b); }); rg.closePath();
+    rg.fillStyle = g.cls === 'bosco' ? 'rgba(88,150,60,0.75)' : 'rgba(130,190,80,0.55)'; rg.fill(); }
+  rg.strokeStyle = 'rgba(255,255,255,0.25)'; rg.lineWidth = 2; for (const r of (mode === 'home' ? [3, 6] : [50, 100])) { rg.beginPath(); rg.arc(C, C, r * S, 0, 7); rg.stroke(); }
+  const pr = pickRadius(); rg.setLineDash([6, 6]); rg.strokeStyle = 'rgba(255,240,180,0.8)'; rg.beginPath(); rg.arc(C, C, pr * S, 0, 7); rg.stroke(); rg.setLineDash([]);
+  for (const m of shrooms) { if (m.state !== 'free') continue; const [a, b] = toR(m.x, m.z); if (Math.hypot(a - C, b - C) > C - 6) continue;
+    rg.fillStyle = '#f2a33a'; rg.strokeStyle = '#fff'; rg.lineWidth = 2.5; rg.beginPath(); rg.arc(a, b, 7, 0, 7); rg.fill(); rg.stroke(); }
+  rg.restore();
+  rg.fillStyle = '#fff'; rg.beginPath(); rg.moveTo(C, C - 13); rg.lineTo(C + 9, C + 9); rg.lineTo(C, C + 4); rg.lineTo(C - 9, C + 9); rg.closePath(); rg.fill();
+  const nb = -heading; rg.fillStyle = '#ffe9b0'; rg.font = '800 22px ui-rounded, -apple-system, sans-serif'; rg.textAlign = 'center'; rg.textBaseline = 'middle';
+  rg.fillText('N', C + Math.sin(nb) * (C - 16), C - Math.cos(nb) * (C - 16));
+}
+function pickRadius() { return mode === 'home' ? 6 : Math.min(18, Math.max(9, me.acc * 0.9)); }
+
+// ------------------------------------------------------------------ main loop
+const clock = new THREE.Clock(); const fwd = new THREE.Vector3(); let t = 0, lastPing = 0, radarT = 0; let curQ = new THREE.Quaternion(); let haveQ = false;
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()); t += dt;
+  // camera orientation
+  if (orient.have) { orientationQuat(targetQ); if (!haveQ) { curQ.copy(targetQ); haveQ = true; } else curQ.slerp(targetQ, Math.min(1, dt * 14)); camera.quaternion.copy(curQ); }
+  else { camera.quaternion.setFromEuler(_e.set(look.pitch, look.yaw, 0, 'YXZ')); }
+  fwd.set(0, 0, -1).applyQuaternion(camera.quaternion); const heading = Math.atan2(fwd.x, -fwd.z);
+  // keyboard walking (desktop testing)
+  if (state === 'play' && (keys.KeyW || keys.KeyS || keys.ArrowUp || keys.ArrowDown)) { const s = (keys.KeyW || keys.ArrowUp ? 1 : -1) * 3 * dt; const hx = Math.sin(heading), hz = -Math.cos(heading); me.tx += hx * s; me.tz += hz * s; me.walked += Math.abs(s); }
+  const ease = Math.min(1, dt * (me.acc < 12 ? 1.4 : me.acc < 25 ? 0.8 : 0.4)); me.x = lerp(me.x, me.tx, ease); me.z = lerp(me.z, me.tz, ease);
+  spawnAround();
+  $('pause').classList.toggle('hidden', !(fast && mode === 'walk' && state === 'play'));
+  // mushrooms
+  const PR = pickRadius(); let nearest = null, nd = 1e9;
+  for (const m of shrooms) {
+    const dx = m.x - me.x, dz = m.z - me.z, d = Math.hypot(dx, dz); m.dist = d;
+    if (m.state !== 'free') { m.group.visible = m.marker.visible = false; if (m.state !== 'gone' && (!cardOpen || cardOpen !== m)) { m.state = 'gone'; } continue; }
+    if (d > 400 && mode === 'walk') { removeShroom(m); continue; }
+    if (d < nd) { nd = d; nearest = m; }
+    const wantNear = d < PR ? 1 : 0;
+    if (wantNear && m.near === 0) { sfx('here'); toast(`Ci sei! Inquadra il terreno intorno a te: c'è un fungo qui 🍄`, 3000); }
+    m.near += (wantNear - m.near) * Math.min(1, dt * 1.8); if (m.near < 0.001) m.near = 0;
+    if (!m.dir || d > 1) m.dir = [dx / (d || 1), dz / (d || 1)];
+    const nearD = mode === 'home' ? Math.min(d, 4.5) : 2.6;
+    const fx = dx, fz = dz, nx = m.dir[0] * nearD, nz = m.dir[1] * nearD;
+    m.group.position.set(lerp(fx, nx, m.near), 0, lerp(fz, nz, m.near));
+    m.group.visible = d < 95 || m.near > 0.01;
+    const s = 1 + Math.max(0, d - 12) * 0.02 * (1 - m.near);             // far ones a little bigger, easier to notice
+    m.group.scale.setScalar(s);
+    m.glow.material.opacity = (0.35 + 0.35 * Math.sin(t * 3 + m.phase)) * (0.4 + 0.6 * m.near);
+    m.marker.visible = m.group.visible && m.near < 0.5;
+    if (m.marker.visible) { drawMarker(m.marker, Math.round(d) + ' m'); const ms = Math.max(0.6, d * 0.11); m.marker.scale.set(ms, ms * 0.5, 1);
+      m.marker.position.set(m.group.position.x, m.sp.height * s + 0.4 + d * 0.02, m.group.position.z); }
+  }
+  // near-mushroom panel + ping
+  if (nearest) {
+    const dx = nearest.x - me.x, dz = nearest.z - me.z; const b = Math.atan2(dx, -dz) - heading;
+    $('arrow').style.transform = `rotate(${b}rad)`;
+    $('nearTxt').innerHTML = nd < PR ? '<b>È qui!</b><br>Inquadra il terreno e toccalo' : `Il fungo più vicino<br><b>${Math.round(nd)} m</b>`;
+    if (state === 'play' && nd < 70 && t - lastPing > 1 + nd / 18) { lastPing = t; sfx('ping'); }
+  } else $('nearTxt').innerHTML = mode === 'walk' && !greenReady ? 'Cerco i parchi intorno a te…' : (mode === 'home' ? 'Li hai trovati tutti!' : 'Nessun fungo qui intorno:<br>prova a camminare');
+  if (mode === 'home' && state === 'play' && !shrooms.some((m) => m.state === 'free') && !cardOpen) { spawnHome(); toast('Ne sono spuntati altri 🍄', 2500); }
+  radarT += dt; if (radarT > 0.08) { radarT = 0; drawRadar(heading); }
+  renderer.render(scene, camera);
+  if (cardOpen) { const rect = $('portrait').getBoundingClientRect(); renderPortrait(rect, cardOpen.sp, (performance.now() - cardT0) / 1000); }
+  requestAnimationFrame(frame);
+}
+
+// ------------------------------------------------------------------ boot
+(async () => {
+  try {
+    buildSpecies(); await loadTufts(); await makeThumbs(); buildGuide();
+    if (saved) { basket = saved.basket || []; bonus = saved.bonus || 0; penalty = saved.penalty || 0; dumped = saved.dumped || 0; wise = saved.wise || 0; me.walked = saved.walked || 0; }
+    $('start').disabled = false; $('start').textContent = 'Inizia a camminare'; $('home').disabled = false;
+    if (!window.isSecureContext) $('err').textContent = 'Questa pagina deve essere aperta in https per usare fotocamera e posizione.';
+    window.__dbg = { camera, me, orient, shrooms: () => shrooms, green: () => green, look, setGreenReady: () => { greenReady = true; } };
+    requestAnimationFrame(frame);
+  } catch (e) { $('err').textContent = 'Errore di caricamento: ' + (e && e.message ? e.message : e); console.error(e); }
+})();
+</script>
+</body>
+</html>
